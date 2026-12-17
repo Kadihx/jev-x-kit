@@ -37,6 +37,8 @@ export interface ChatCompatibleOptions {
   local: boolean;
   timeoutMs?: number;
   concurrency?: number;
+  /** The server enforces `response_format: json_schema` (Ollama does). */
+  jsonSchema?: boolean;
   /** Extra body fields, e.g. guided-decoding constraints on vLLM. */
   extra?: Record<string, unknown>;
 }
@@ -74,7 +76,10 @@ export class ChatCompatibleBackend implements JevBackend {
     this.concurrency = options.concurrency ?? 8;
   }
 
-  private async complete(messages: Array<{ role: string; content: string }>): Promise<string> {
+  private async complete(
+    messages: Array<{ role: string; content: string }>,
+    schema?: Record<string, unknown>,
+  ): Promise<string> {
     const url = `${this.options.baseUrl.replace(/\/$/, "")}/chat/completions`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -90,7 +95,10 @@ export class ChatCompatibleBackend implements JevBackend {
           model: this.options.model,
           temperature: 0,
           max_tokens: 256,
-          response_format: { type: "json_object" },
+          response_format:
+            schema && this.options.jsonSchema
+              ? { type: "json_schema", json_schema: { name: "answer", strict: true, schema } }
+              : { type: "json_object" },
           messages,
           ...this.options.extra,
         }),
@@ -218,12 +226,22 @@ export class ChatCompatibleBackend implements JevBackend {
     const state = req.state ? `\nState (verbatim):\n${req.state}` : "";
     const asked =
       `Rate: ${req.question}${state}\n` +
-      `Respond with {"score": <number>} where the scale is ${min} (worst) to ${max} (best). Fractions allowed.`;
+      (req.levels ? `Levels, lowest to highest: ${req.levels.join("; ")}\n` : "") +
+      `Respond with {"score": <number>} where the scale is ${min} (lowest) to ${max} (highest). Fractions allowed.`;
 
-    const raw = await this.complete([
-      { role: "system", content: SYSTEM_PROMPT },
-      { role: "user", content: asked },
-    ]);
+    // Without a schema small models write analysis and run out of tokens before "score".
+    const raw = await this.complete(
+      [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: asked },
+      ],
+      {
+        type: "object",
+        properties: { score: { type: "number", minimum: min, maximum: max } },
+        required: ["score"],
+        additionalProperties: false,
+      },
+    );
 
     let score: number;
     try {

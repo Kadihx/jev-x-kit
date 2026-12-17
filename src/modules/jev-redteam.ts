@@ -68,15 +68,15 @@ export class JevRedTeam {
         ...antiTheses.map((a) => () =>
           this.deps.backend.noul({
             kind: "noul" as const,
-            question: `Is this anti-thesis a serious risk for the thesis "${thesis}"?`,
-            state: `anti-thesis: ${a.statement}\n${contextBlock}`,
+            question: "Is the anti-thesis a serious risk for the thesis?",
+            state: `thesis: ${thesis}\nanti-thesis: ${a.statement}\n${contextBlock}`,
           }),
         ),
         ...antiTheses.map((a) => () =>
           this.deps.backend.score({
             kind: "score" as const,
-            question: `Evidence strength for the anti-thesis against "${thesis}"`,
-            state: `anti-thesis: ${a.statement}\n${contextBlock}`,
+            question: "Evidence strength for the anti-thesis against the thesis",
+            state: `thesis: ${thesis}\nanti-thesis: ${a.statement}\n${contextBlock}`,
           }),
         ),
       ],
@@ -93,7 +93,7 @@ export class JevRedTeam {
     );
     const arbitration: ChoiceResult = await this.deps.backend.choice({
       kind: "choice",
-      question: `Which route is safest and most sustainable for: ${thesis}`,
+      question: "Which route is safest and most sustainable for the thesis?",
       options: [
         "proceed with thesis as-is",
         "reject: adopt the anti-thesis",

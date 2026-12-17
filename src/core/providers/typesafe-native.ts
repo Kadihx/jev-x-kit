@@ -43,6 +43,9 @@ export interface NativeJevOptions {
   concurrency?: number;
   /** Default $0.042 per 1M input tokens (blueprint §1.B); override for gateways. */
   pricePerMillionUsd?: number;
+  /** Identity overrides for other servers that speak the same protocol. */
+  meta?: Partial<BackendMeta>;
+  maxQuestionsPerCall?: number;
 }
 
 interface SystemOneAnswer {
@@ -71,12 +74,13 @@ export class NativeJevBackend implements JevBackend {
     local: false,
     synthetic: false,
   };
-  private readonly timeoutMs: number;
+  protected readonly timeoutMs: number;
   private readonly concurrency: number;
 
   constructor(private readonly options: NativeJevOptions) {
     this.timeoutMs = options.timeoutMs ?? 8000;
     this.concurrency = options.concurrency ?? 8;
+    Object.assign(this.meta, options.meta);
     if (options.pricePerMillionUsd !== undefined) {
       this.meta.pricePerMillionUsd = options.pricePerMillionUsd;
     }
@@ -98,7 +102,7 @@ export class NativeJevBackend implements JevBackend {
       });
       if (!response.ok) {
         const detail = await response.text().catch(() => "");
-        throw new BackendError(`HTTP ${response.status} from ${url}${detail ? `: ${detail.slice(0, 200)}` : ""}`, this.meta.id);
+        throw this.httpError(response.status, url, detail);
       }
       return (await response.json()) as SystemOneResponse;
     } catch (error) {
@@ -107,6 +111,10 @@ export class NativeJevBackend implements JevBackend {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  protected httpError(status: number, url: string, detail: string): BackendError {
+    return new BackendError(`HTTP ${status} from ${url}${detail ? `: ${detail.slice(0, 200)}` : ""}`, this.meta.id);
   }
 
   async health(): Promise<boolean> {
@@ -126,7 +134,7 @@ export class NativeJevBackend implements JevBackend {
   }
 
   /** Build one named `SystemOneRequest` question entry for a request. */
-  private buildQuestion(request: JevRequest): Record<string, unknown> {
+  protected buildQuestion(request: JevRequest): Record<string, unknown> {
     if (request.kind === "noul") {
       return { type: "noul", instructions: request.question };
     }
@@ -142,7 +150,7 @@ export class NativeJevBackend implements JevBackend {
     return { type: "score", instructions: request.question, criteria };
   }
 
-  private parseAnswer(
+  protected parseAnswer(
     request: JevRequest,
     answer: SystemOneAnswer,
     usage: { inputTokens: number; costUsd: number; latencyMs: number },
@@ -226,9 +234,16 @@ export class NativeJevBackend implements JevBackend {
       groups.get(key)!.push(i);
     });
 
+    const perCall = this.options.maxQuestionsPerCall ?? Number.MAX_SAFE_INTEGER;
+    const calls = order.flatMap((state) => {
+      const all = groups.get(state)!;
+      const chunks: Array<{ state: string; indices: number[] }> = [];
+      for (let i = 0; i < all.length; i += perCall) chunks.push({ state, indices: all.slice(i, i + perCall) });
+      return chunks;
+    });
+
     const results = new Array<JevResult>(requests.length);
-    await mapLimit(order, this.concurrency, async (state) => {
-      const indices = groups.get(state)!;
+    await mapLimit(calls, this.concurrency, async ({ state, indices }) => {
       const questions: Record<string, unknown> = {};
       indices.forEach((idx) => {
         questions[`q${idx}`] = this.buildQuestion(requests[idx]!);

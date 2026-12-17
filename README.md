@@ -87,7 +87,15 @@ Add this to your agent's MCP config (`mcp-config.json`, `claude_desktop_config.j
 | **Vercel AI Gateway free tier** | set `VERCEL_AI_GATEWAY_KEY` | free tier |
 | **TypeSafe Jev native** | `TYPESAFE_JEV_API_KEY` + `TYPESAFE_JEV_NATIVE=1` (**required** — see below) | $0.042 / 1M in, $0 output |
 
-Set `JEV_BACKEND_PROVIDER` to `auto` (default), `typesafe_jev`, `openjev_local`, `laya_local` or `heuristic` (fully offline).
+Set `JEV_BACKEND_PROVIDER` to `auto` (default), `typesafe_jev`, `openjev_local`, `laya_local`, `ollama_local` or `heuristic` (fully offline).
+
+**Ollama as System-1.** `ollama_local` takes `OLLAMA_JEV_MODEL` and picks the
+transport by capability: `decision` models answer on `/v1/systemone` (Ollama
+0.40+ tested), chat models on `/v1/chat/completions`. In `auto`, an installed
+decision model is used after the port-8000 servers; no settings needed. Laya's
+library default context is 512 tokens; raise it with a Modelfile
+(`FROM laya` + `PARAMETER num_ctx 8192`, then `ollama create laya -f Modelfile`).
+Input the model cannot take is an error, not a simulated answer.
 
 **`TYPESAFE_JEV_NATIVE=1` is not optional for the hosted API.** TypeSafe's real API is a single `POST /v1/systemone` endpoint (state + named questions in, named answers + token usage out) — there is no `/chat/completions` endpoint at `api.typesafe.ai`, so without the native flag the chat-proxy transport 404s and every call silently falls back to the offline heuristic. Verified live on 2026-09-21: a 12-candidate `jev_research` run cost **$0.00016874** in real TypeSafe API usage. Note the hosted API only answers Choice/Score/Noul — it has no chat/completion endpoint, so point `JEV_LLM_BASE_URL` at Ollama/vLLM/etc. regardless, for planner/red-team/research-synthesis text generation.
 
@@ -191,7 +199,9 @@ and no API key.
 
 | Env var | Default | Purpose |
 |---|---|---|
-| `JEV_BACKEND_PROVIDER` | `auto` | `auto` / `typesafe_jev` / `openjev_local` / `laya_local` / `heuristic` |
+| `JEV_BACKEND_PROVIDER` | `auto` | `auto` / `typesafe_jev` / `openjev_local` / `laya_local` / `ollama_local` / `heuristic` |
+| `OLLAMA_JEV_BASE_URL` | `http://localhost:11434/v1` | Ollama used for System-1 |
+| `OLLAMA_JEV_MODEL` | first decision model | System-1 model (chat or decision) |
 | `OPENJEV_BASE_URL` | `http://localhost:8000/v1` | local OpenJev / vLLM endpoint |
 | `TYPESAFE_JEV_API_KEY` | — | hosted Jev key (or `VERCEL_AI_GATEWAY_KEY`) |
 | `JEV_LLM_BASE_URL` | `http://localhost:11434/v1` | System-2 LLM (Ollama, vLLM, LM Studio) |

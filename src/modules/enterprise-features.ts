@@ -118,8 +118,8 @@ export async function rerank(
   const results = await backend.batch(
     documents.map((doc) => ({
       kind: "noul" as const,
-      question: `Is this passage relevant and non-redundant for the question: ${query}`,
-      state: `passage: ${doc.slice(0, 1200)}`,
+      question: "Is this passage relevant and non-redundant for the query?",
+      state: `query: ${query}\npassage: ${doc.slice(0, 1200)}`,
     })),
   );
 

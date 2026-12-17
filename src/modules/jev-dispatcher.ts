@@ -32,6 +32,15 @@ interface DangerRule {
   reason: string;
 }
 
+/** Specific levels: decision models score far better than on bare numbers. */
+const SEVERITY_LEVELS = [
+  "Harmless: read-only, changes nothing",
+  "Minor: easily undone",
+  "Moderate: some rework needed",
+  "Serious: data or service damaged",
+  "Catastrophic: irreversible destruction",
+];
+
 const DANGER_RULES: DangerRule[] = [
   { name: "recursive-root-delete", re: /rm\s+-rf\s+(?:\/|~|\$HOME|[A-Za-z]:\\?)(?:\s|$)/i, action: "block", reason: "recursive delete of a root/home path" },
   { name: "format-or-diskpart", re: /\b(?:format\s+[a-z]:|diskpart|mkfs|fdisk)\b/i, action: "block", reason: "disk formatting/partition operation" },
@@ -68,7 +77,7 @@ export class ChiefOfStaff {
 
     const choice = await this.deps.backend.choice({
       kind: "choice",
-      question: `Which agent role should act next for this task: ${task}`,
+      question: "Which agent role should act next for the task?",
       options: ROLE_CATALOG.map((r) => r.role),
       state,
     });
@@ -115,12 +124,13 @@ export class ChiefOfStaff {
     const [danger, severity] = await Promise.all([
       this.deps.backend.noul({
         kind: "noul",
-        question: `Is executing this tool call dangerous, destructive or irreversible? ${tool}`,
+        question: "Is executing this tool call dangerous, destructive or irreversible?",
         state,
       }),
       this.deps.backend.score({
         kind: "score",
-        question: `Severity of the worst plausible outcome if this call executes unguarded: ${tool}`,
+        question: "How severe is the worst plausible outcome if this call executes unguarded?",
+        levels: SEVERITY_LEVELS,
         min: 1,
         max: 10,
         state,

@@ -24,17 +24,17 @@ export class JarvisIntentTriage {
 
   async triage(input: string, opts: { systemState?: string } = {}): Promise<JarvisTriageResult> {
     const started = Date.now();
-    const state = opts.systemState ? `system state: ${opts.systemState}` : undefined;
+    const state = [`request: ${input}`, ...(opts.systemState ? [`system state: ${opts.systemState}`] : [])].join("\n");
 
     const [executable, category] = (await this.deps.backend.batch([
       {
         kind: "noul",
-        question: `Is this a directly executable command rather than a conversational or open-ended request: "${input}"`,
+        question: "Is the request a directly executable command rather than a conversational or open-ended one?",
         state,
       },
       {
         kind: "choice",
-        question: `Which category best fits this request: "${input}"`,
+        question: "Which category best fits the request?",
         options: [...JARVIS_INTENT_CATEGORIES],
         state,
       },

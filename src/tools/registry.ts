@@ -186,7 +186,8 @@ export function buildTools(ctx: AppContext): ToolSpec[] {
             options: arrayProp("Options for kind=choice (max 255).", { type: "string" }),
             min: numberProp("Lower bound for kind=score (default 1)."),
             max: numberProp("Upper bound for kind=score (default 10)."),
-            state: stringProp("Verbatim context appended to the evaluation."),
+            state: stringProp("Data being judged (text, code, logs). Keep it here, not in question."),
+            levels: arrayProp("For kind=score: 2-10 level descriptions, lowest to highest.", { type: "string" }),
           },
           required: ["kind", "question"],
         }),
@@ -950,6 +951,7 @@ export function buildTools(ctx: AppContext): ToolSpec[] {
       const backend = ctx.resolved.backend as unknown as { meta: unknown; notes?: string[] };
       return {
         backend: ctx.resolved.backend.meta,
+        limits: ctx.resolved.backend.usageNotes ?? null,
         chain: ctx.resolved.chain,
         notes: Array.isArray(backend.notes) ? backend.notes : [],
         policy: memory.policy,
@@ -968,6 +970,17 @@ export function buildTools(ctx: AppContext): ToolSpec[] {
       };
     },
   });
+
+  // Tool descriptions are what every MCP client sees, with or without the skill.
+  // Read at listing time: the notes disappear once the model is disabled.
+  for (const tool of tools) {
+    if (tool.name !== "jev_evaluate" && tool.name !== "jev_decide") continue;
+    const base = tool.description;
+    Object.defineProperty(tool, "description", {
+      enumerable: true,
+      get: () => [base, ctx.resolved.backend.usageNotes].filter(Boolean).join("\n\n"),
+    });
+  }
 
   return tools;
 }

@@ -37,6 +37,11 @@ export interface JevConfig {
     baseUrl: string;
     model: string;
   };
+  /** System-1 on Ollama: chat or decision models, picked by capability. */
+  ollama: {
+    baseUrl: string;
+    model: string | undefined;
+  };
   /** System-2 (autoregressive) LLM used by planner / red-team / researcher. */
   llm: {
     baseUrl: string;
@@ -85,6 +90,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): JevConfig {
       // NandhaKishorM/laya: python -m laya.serve --port 8000
       baseUrl: env.LAYA_BASE_URL ?? "http://localhost:8000/v1",
       model: env.LAYA_MODEL ?? "layalike",
+    },
+    ollama: {
+      baseUrl: env.OLLAMA_JEV_BASE_URL ?? "http://localhost:11434/v1",
+      model: env.OLLAMA_JEV_MODEL || undefined,
     },
     llm: {
       // Ollama ships an OpenAI-compatible endpoint on /v1 by default.

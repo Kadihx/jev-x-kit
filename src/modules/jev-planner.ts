@@ -120,25 +120,25 @@ export class JevPlanner {
         () =>
           this.deps.backend.score({
             kind: "score",
-            question: `Feasibility of building this in one increment: ${goal}`,
+            question: "Feasibility of building the goal in one increment",
             state,
           }),
         () =>
           this.deps.backend.noul({
             kind: "noul",
-            question: `Will this plan hit a production failure? ${goal}`,
+            question: "Will this plan hit a production failure?",
             state: riskState,
           }),
         () =>
           this.deps.backend.score({
             kind: "score",
-            question: `Cost efficiency of this plan under free/local constraints: ${goal}`,
+            question: "Cost efficiency of this plan under free/local constraints",
             state,
           }),
         () =>
           this.deps.backend.score({
             kind: "score",
-            question: `Maintainability of the resulting architecture after 6 months: ${goal}`,
+            question: "Maintainability of the resulting architecture after 6 months",
             state,
           }),
       ],
@@ -159,8 +159,8 @@ export class JevPlanner {
     const riskNouls = (await this.deps.backend.batch(
       riskModes.map((mode) => ({
         kind: "noul" as const,
-        question: `Is this a realistic risk here: ${mode}`,
-        state,
+        question: "Is the risk below realistic for this goal?",
+        state: `${state}\nrisk: ${mode}`,
       })),
     )) as NoulResult[];
 

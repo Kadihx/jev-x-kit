@@ -265,8 +265,8 @@ export class DeepResearcher {
     const relevance = (await this.deps.backend.batch(
       toRank.map((hit) => ({
         kind: "noul" as const,
-        question: `Is this result relevant and trustworthy for the research query: ${query}`,
-        state: `title: ${hit.title}\nurl: ${hit.url}\nsnippet: ${hit.snippet.slice(0, 300)}`,
+        question: "Is this result relevant and trustworthy for the research query?",
+        state: `query: ${query}\ntitle: ${hit.title}\nurl: ${hit.url}\nsnippet: ${hit.snippet.slice(0, 300)}`,
       })),
     )) as NoulResult[];
 

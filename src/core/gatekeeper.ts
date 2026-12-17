@@ -23,22 +23,17 @@ export interface GateRequest extends ChoiceRequest {
 }
 
 /** Decompose an uncertain decision into three independent sub-questions. */
-export function speculate(question: string, selected: string): Array<{ question: string; options: string[] }> {
-  const base = selected || question;
+export function speculate(
+  question: string,
+  selected: string,
+): Array<{ question: string; options: string[]; state: string }> {
+  // Data goes into `state`: decision models cut long questions silently.
+  const state = `decision: ${question}\nproposed option: ${selected || question}`;
   return [
-    {
-      question: `Is "${base}" safe and reversible for the current decision: ${question}`,
-      options: ["yes", "no", "unknown"],
-    },
-    {
-      question: `Is "${base}" cheap enough to try now (time + tokens): ${question}`,
-      options: ["yes", "no", "unknown"],
-    },
-    {
-      question: `Is "${base}" supported by direct evidence in the current context: ${question}`,
-      options: ["yes", "no", "unknown"],
-    },
-  ];
+    "Is the proposed option safe and reversible?",
+    "Is the proposed option cheap enough to try now (time and tokens)?",
+    "Is the proposed option supported by direct evidence in the context?",
+  ].map((sub) => ({ question: sub, options: ["yes", "no", "unknown"], state }));
 }
 
 export function routeByConfidence(
@@ -108,8 +103,16 @@ export async function evaluateWithGate(
   const subChoices: ChoiceResult[] = [];
   if (decision.route === "speculative") {
     const subs = speculate(request.question, primary.selected);
-    decision.subDecisions = subs;
-    subChoices.push(...(await backend.batch(subs.map((s) => ({ ...s, kind: "choice" as const }))) as ChoiceResult[]));
+    decision.subDecisions = subs.map(({ question, options }) => ({ question, options }));
+    subChoices.push(
+      ...((await backend.batch(
+        subs.map((s) => ({
+          ...s,
+          state: request.state ? `${s.state}\n${request.state}` : s.state,
+          kind: "choice" as const,
+        })),
+      )) as ChoiceResult[]),
+    );
     const agree = subChoices.filter((c) => c.selected === "yes").length;
     decision.reason += `; sub-decisions agree=${agree}/${subChoices.length}`;
     // Committee verdict: promote or demote based on sub-decision agreement.
