@@ -12,6 +12,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { loadConfig } from "./core/config.js";
 import { errorMessage } from "./core/errors.js";
 import { log, setLogLevel } from "./core/log.js";
+import { ResilientBackend } from "./core/providers/index.js";
 import { buildTools, createContext, type ToolSpec } from "./tools/registry.js";
 
 const VERSION = "0.1.0";
@@ -56,9 +57,21 @@ async function main(): Promise<void> {
       };
     }
 
+    const backend = context.resolved.backend;
+    const run = () => tool.handler((request.params.arguments ?? {}) as Record<string, unknown>);
     try {
-      const result = await tool.handler((request.params.arguments ?? {}) as Record<string, unknown>);
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      const { result, simulated } =
+        backend instanceof ResilientBackend ? await backend.track(run) : { result: await run(), simulated: [] };
+      const content = [{ type: "text", text: JSON.stringify(result, null, 2) }];
+      if (simulated.length > 0) {
+        content.push({
+          type: "text",
+          text:
+            "WARNING: answered at least partly by the offline heuristic simulator, not by a model. " +
+            `Do not treat these numbers as a judgment. ${simulated.at(-1)}`,
+        });
+      }
+      return { content };
     } catch (error) {
       const message = errorMessage(error);
       log.warn(`tool ${tool.name} failed: ${message}`);

@@ -14,6 +14,14 @@ import type { JevBackend, ScoreResult } from "../core/types.js";
 import type { JarvisAutoPlanReport } from "../core/module-types.js";
 import type { ContextCompactor } from "./context-compactor.js";
 
+const PRIORITY_LEVELS = [
+  "Not urgent: can wait indefinitely",
+  "Low: handle when convenient",
+  "Normal: handle this week",
+  "High: handle today",
+  "Critical: blocking, handle immediately",
+];
+
 export interface JarvisAutoPlanDeps {
   backend: JevBackend;
   llm: System2Client;
@@ -66,6 +74,7 @@ export class JarvisAutoPlan {
           pendingTexts.map((text) => ({
             kind: "score" as const,
             question: "Priority of this pending task on a 1-10 scale (10 = urgent/blocking).",
+            levels: PRIORITY_LEVELS,
             min: 1,
             max: 10,
             state: text,

@@ -314,10 +314,10 @@ export class JevAudit {
     const impacts = (await this.deps.backend.batch(
       actionable.map((f) => ({
         kind: "score" as const,
-        question: `How much does fixing this improve the project: ${f.message}`,
+        question: "How much does fixing this finding improve the project?",
         min: 1,
         max: 10,
-        state: `severity: ${f.severity}\nrecommendation: ${f.recommendation}\nfiles-scanned: ${scan.scannedFiles}`,
+        state: `finding: ${f.message}\nseverity: ${f.severity}\nrecommendation: ${f.recommendation}\nfiles-scanned: ${scan.scannedFiles}`,
       })),
     )) as ScoreResult[];
 

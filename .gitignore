@@ -13,3 +13,4 @@ data/*.sqlite*
 .env.*
 !.env.example
 coverage/
+graphify-out/

@@ -32,10 +32,32 @@ micro-decisions run through schema-validated primitives instead of free text.
 Run `node dist/cli.js features` for the full feature catalog and
 `node dist/cli.js info` to see which backend (local LLM / heuristic) is active.
 
+## Asking the model well
+
+The active System-1 model may be a small decision model (e.g. Laya on Ollama).
+Call `jev_backend_info` (or `node dist/cli.js info`) and read `limits` before
+relying on answers.
+
+- Put the material being judged (text, diff, log) in `state`; keep `question`
+  short and generic. Decision models cut a long question or option **silently**,
+  so the kit rejects it: about 170 tokens for question + options, 44 per option.
+- Keep `state` under about 800 tokens with the decisive evidence first. Longer
+  input is accepted up to the model context, but Laya starts missing facts in the
+  middle or at the end — without any error.
+- Write requests in English.
+- For `score`, pass `levels` (2-10 descriptions, lowest to highest) that name
+  what each level means. Bare numbers and vague labels score poorly.
+- Prefer `noul` over `score` for yes/no facts. Treat small score differences as
+  noise, especially for relevance.
+- An `input rejected` error means shorten `state`, use fewer options or split the
+  request. Do not retry unchanged.
+- A `WARNING` about the heuristic simulator (or `synthetic: true`) means no model
+  judged this. Do not act on those numbers.
+
 ## Notes
 
-- 100% offline-capable: no API key or GPU required, deterministic heuristic
-  backend is always available as a fallback.
+- 100% offline-capable: no API key or GPU required. The deterministic heuristic
+  backend answers when no model is reachable, never when input was rejected.
 - If an MCP server is configured (see this plugin's `mcpServers` entry), prefer
   the equivalent `jev_*` tools over shelling out to the CLI.
 - Full command/tool reference: `README.md` at the repo root.

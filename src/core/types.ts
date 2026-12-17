@@ -118,6 +118,8 @@ export interface ScoreRequest {
   min?: number;
   max?: number;
   state?: string;
+  /** 2..10 level descriptions, lowest to highest. Sharpens decision-model scores. */
+  levels?: string[];
 }
 
 export interface NoulRequest {
@@ -142,6 +144,8 @@ export interface BackendMeta {
 
 export interface JevBackend {
   readonly meta: BackendMeta;
+  /** Limits of the active model, written for the calling agent. */
+  readonly usageNotes?: string;
   /** Cheap reachability probe; heuristic backend is always healthy. */
   health(): Promise<boolean>;
   choice(req: ChoiceRequest): Promise<ChoiceResult>;
@@ -156,6 +160,7 @@ export type BackendProviderId =
   | "typesafe_jev"
   | "openjev_local"
   | "laya_local"
+  | "ollama_local"
   | "heuristic";
 
 /* ------------------------------------------------------------------ */

@@ -248,10 +248,10 @@ async function rankCandidates<T extends { name: string; description: string }>(
   const scores = (await backend.batch(
     shortlist.map((c) => ({
       kind: "score" as const,
-      question: `How relevant is this Claude Code skill for the task: "${task}"?`,
+      question: "How relevant is this Claude Code skill for the task?",
       min: 1,
       max: 10,
-      state: `skill: ${c.name}\ndescription: ${c.description}`,
+      state: `task: ${task}\nskill: ${c.name}\ndescription: ${c.description}`,
     })),
   )) as ScoreResult[];
 

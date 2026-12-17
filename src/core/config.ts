@@ -37,12 +37,19 @@ export interface JevConfig {
     baseUrl: string;
     model: string;
   };
+  /** System-1 on Ollama: chat or decision models, picked by capability. */
+  ollama: {
+    baseUrl: string;
+    model: string | undefined;
+  };
   /** System-2 (autoregressive) LLM used by planner / red-team / researcher. */
   llm: {
     baseUrl: string;
     apiKey: string | undefined;
     model: string;
     timeoutMs: number;
+    /** Sent as `reasoning_effort`; "default" sends nothing and leaves the server's choice. */
+    reasoningEffort: string;
     /** When false, modules run in deterministic offline mode instead of calling an LLM. */
     enabled: boolean;
   };
@@ -86,12 +93,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): JevConfig {
       baseUrl: env.LAYA_BASE_URL ?? "http://localhost:8000/v1",
       model: env.LAYA_MODEL ?? "layalike",
     },
+    ollama: {
+      baseUrl: env.OLLAMA_JEV_BASE_URL ?? "http://localhost:11434/v1",
+      model: env.OLLAMA_JEV_MODEL || undefined,
+    },
     llm: {
       // Ollama ships an OpenAI-compatible endpoint on /v1 by default.
       baseUrl: env.JEV_LLM_BASE_URL ?? "http://localhost:11434/v1",
       apiKey: env.JEV_LLM_API_KEY,
       model: env.JEV_LLM_MODEL ?? "qwen2.5:7b-instruct",
       timeoutMs: num(env.JEV_LLM_TIMEOUT_MS, 60_000),
+      // Off by default: thinking models spend the whole max_tokens before answering.
+      reasoningEffort: env.JEV_LLM_REASONING_EFFORT || "none",
       enabled: !bool(env.JEV_LLM_DISABLED, false),
     },
     policy: {
