@@ -21,7 +21,7 @@ cd jev-x-kit && npm install && npm run build
 
 Then point Claude Code at this folder as a plugin (`.claude-plugin/plugin.json` is
 already wired up: it registers the `jev` skill and the `jev-super-agent` MCP server
-with 21 tools). See [`skills/jev/SKILL.md`](skills/jev/SKILL.md) for the command
+with 36 tools). See [`skills/jev/SKILL.md`](skills/jev/SKILL.md) for the command
 cheat-sheet Claude reads to decide when to reach for Jev instead of free-text
 reasoning.
 
@@ -50,16 +50,138 @@ It inserts a **System 1 decision layer** in front of every micro-decision:
 ```bash
 npm install
 npm run build
-npm test            # 27 unit tests (core 20 + datacenter 7) on the deterministic offline simulator
+npm test            # unit tests on the deterministic offline simulator and fake servers
 npm run test:hub    # 7 datacenter tests (source registry, robots, license engine, FTS store, query tiers)
 npm run smoke       # full end-to-end MCP smoke test (50 checks)
 ```
 
 Everything works immediately with **no network, no GPU and no API key** — the deterministic offline simulator keeps every primitive valid and schema-safe.
 
+## Local Ollama in Claude Code, Codex and OpenCode
+
+Both layers run on your Ollama: **System 1** (fast choice / score / noul
+decisions) and **System 2** (generated text: plans, red-team, research
+synthesis).
+
+### 1. Models and build
+
+Needs Node 22.5+ and Ollama 0.40.4+ (required by Laya).
+
+```bash
+ollama pull laya
+ollama pull gemma4:12b
+npm install
+npm run build
+```
+
+Laya ships with a 512-token context, too small for real input. Save this as
+`Modelfile.laya`:
+
+```
+FROM laya
+PARAMETER num_ctx 8192
+```
+
+```bash
+ollama create laya-8k -f Modelfile.laya
+```
+
+### 2. Settings (the same in all three)
+
+| Variable | Value | Meaning |
+|---|---|---|
+| `JEV_BACKEND_PROVIDER` | `ollama_local` | System 1 on Ollama |
+| `OLLAMA_JEV_MODEL` | `laya-8k` | System 1 model (decision or chat) |
+| `JEV_LLM_BASE_URL` | `http://localhost:11434/v1` | System 2 server |
+| `JEV_LLM_MODEL` | `gemma4:12b` | System 2 model (must be a chat model, not Laya) |
+| `JEV_LLM_TIMEOUT_MS` | `180000` | The first request after Ollama starts can take over a minute |
+
+System 2 thinking is off by default (`JEV_LLM_REASONING_EFFORT`). In the
+commands below replace `/path/to/jev-x-kit` with the absolute path of this
+folder. In Windows PowerShell call `codex.cmd` and `opencode.cmd`, so that `--`
+reaches the program.
+
+### 3. Claude Code
+
+```bash
+claude mcp add jev-super-agent --scope user -e JEV_BACKEND_PROVIDER=ollama_local -e OLLAMA_JEV_MODEL=laya-8k -e JEV_LLM_BASE_URL=http://localhost:11434/v1 -e JEV_LLM_MODEL=gemma4:12b -e JEV_LLM_TIMEOUT_MS=180000 -- node /path/to/jev-x-kit/dist/index.js
+claude mcp list
+```
+
+Then install the skill (step 6).
+
+To try it for one session without installing anything, run
+`claude --plugin-dir /path/to/jev-x-kit`: it loads the skill and the server
+together. The server takes the variables above from your shell, so set them
+first. Do not combine this with `claude mcp add`, or you get two servers.
+
+### 4. Codex
+
+```bash
+codex mcp add jev-super-agent --env JEV_BACKEND_PROVIDER=ollama_local --env OLLAMA_JEV_MODEL=laya-8k --env JEV_LLM_BASE_URL=http://localhost:11434/v1 --env JEV_LLM_MODEL=gemma4:12b --env JEV_LLM_TIMEOUT_MS=180000 -- node /path/to/jev-x-kit/dist/index.js
+codex mcp list
+```
+
+Codex stops a tool call after 60 s by default; planning can take longer. In
+`~/.codex/config.toml`, under `[mcp_servers.jev-super-agent]`, add:
+
+```toml
+tool_timeout_sec = 300
+```
+
+Install the skill (step 6) and restart Codex; `/skills` should list `jev`.
+
+### 5. OpenCode (v2)
+
+```bash
+opencode mcp add --global --env JEV_BACKEND_PROVIDER=ollama_local --env OLLAMA_JEV_MODEL=laya-8k --env JEV_LLM_BASE_URL=http://localhost:11434/v1 --env JEV_LLM_MODEL=gemma4:12b --env JEV_LLM_TIMEOUT_MS=180000 jev-super-agent -- node /path/to/jev-x-kit/dist/index.js
+opencode mcp list
+```
+
+This writes the server under `mcp.servers` in your global `opencode.json`.
+Then install the skill (step 6).
+
+### 6. The skill
+
+Copy `skills/jev` into the folder of your harness:
+
+| Harness | Skill folder |
+|---|---|
+| Claude Code | `~/.claude/skills` |
+| Codex | `~/.codex/skills` |
+| OpenCode | `~/.config/opencode/skills` |
+
+OpenCode also reads `~/.claude/skills`: if you installed the skill for Claude
+Code, do not copy it again.
+
+```bash
+mkdir -p ~/.codex/skills && cp -r skills/jev ~/.codex/skills/
+```
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\.codex\skills"; Copy-Item -Recurse -Force skills\jev "$HOME\.codex\skills\"
+```
+
+The `node dist/cli.js` commands listed in the skill work only from this folder;
+elsewhere the agent uses the `jev_*` MCP tools.
+
+### 7. Check
+
+Start Ollama before the agent (the server picks its backend at startup), then
+ask:
+
+> Call jev_backend_info, then jev_evaluate with a noul "Is this a refund
+> request?" and state "I was charged twice, refund me", then jev_plan for
+> "add rate limiting".
+
+Working setup: backend `ollama_local`, the noul result has `synthetic: false`,
+there is no `WARNING` block, and the plan's `source` fields say `llm`, not
+`offline-fallback`.
+
 ## MCP server setup
 
-Add this to your agent's MCP config (`mcp-config.json`, `claude_desktop_config.json`, `opencode.json`, Continue.dev, Codex):
+For Claude Code, Codex and OpenCode use the section above. Claude Desktop,
+Cursor, Continue.dev and other clients that read `mcpServers` take this:
 
 ```json
 {
@@ -83,7 +205,7 @@ Add this to your agent's MCP config (`mcp-config.json`, `claude_desktop_config.j
 |---|---|---|
 | **OpenJev on vLLM** (`razorback16/openjev`) | `docker run --gpus all -p 8000:8000 razorback16/openjev` | **$0** |
 | **LayA** (`NandhaKishorM/laya`) | `python -m laya.serve --port 8000` | **$0** |
-| **Ollama** (System-2 LLM for planner/red-team) | `ollama serve` (default `:11434`) | **$0** |
+| **Ollama** (System 1 and System 2) | `ollama serve` (default `:11434`) | **$0** |
 | **Vercel AI Gateway free tier** | set `VERCEL_AI_GATEWAY_KEY` | free tier |
 | **TypeSafe Jev native** | `TYPESAFE_JEV_API_KEY` + `TYPESAFE_JEV_NATIVE=1` (**required** — see below) | $0.042 / 1M in, $0 output |
 
@@ -94,7 +216,7 @@ transport by capability: `decision` models answer on `/v1/systemone` (Ollama
 0.40+ tested), chat models on `/v1/chat/completions`. In `auto`, an installed
 decision model is used after the port-8000 servers; no settings needed. Laya's
 library default context is 512 tokens; raise it with a Modelfile
-(`FROM laya` + `PARAMETER num_ctx 8192`, then `ollama create laya -f Modelfile`).
+(see the Ollama section above).
 Input the model cannot take is an error, not a simulated answer.
 
 **`TYPESAFE_JEV_NATIVE=1` is not optional for the hosted API.** TypeSafe's real API is a single `POST /v1/systemone` endpoint (state + named questions in, named answers + token usage out) — there is no `/chat/completions` endpoint at `api.typesafe.ai`, so without the native flag the chat-proxy transport 404s and every call silently falls back to the offline heuristic. Verified live on 2026-09-21: a 12-candidate `jev_research` run cost **$0.00016874** in real TypeSafe API usage. Note the hosted API only answers Choice/Score/Noul — it has no chat/completion endpoint, so point `JEV_LLM_BASE_URL` at Ollama/vLLM/etc. regardless, for planner/red-team/research-synthesis text generation.
@@ -115,7 +237,7 @@ node dist/cli.js memory report
 node dist/cli.js features                                # 20 enterprise features
 ```
 
-## MCP tools (28)
+## MCP tools (36)
 
 | Tool | Module | What it does |
 |---|---|---|
@@ -147,6 +269,14 @@ node dist/cli.js features                                # 20 enterprise feature
 | `jev_compact_transcript` | 5b | Winnow for structured message transcripts: pairs each tool call with its result by id, decides per-pair (keep / truncate / drop), anchors override a "drop" verdict |
 | `jev_calibration_check` | new | Feeds known-answer Choice cases through the gatekeeper; compares claimed confidence to real accuracy per threshold bucket and checks option-order position bias |
 | `jev_competitor_scan` | new | Paginated/sortable GitHub search, Noul-ranked against our own positioning, System-2 "closest rival + gaps" synthesis |
+| `jev_skill_router` | new | Claude Skills discovery and routing for a task |
+| `jev_rljf_reward` | new | RLJF reward calculator, TRL/GRPO-compatible |
+| `jev_scope_judge` | new | Agent scope-violation guardrail |
+| `jev_marketing_triage` | new | Ad copy and sales-call triage |
+| `jev_competitor_matrix` | new | Competitor intelligence matrix |
+| `jev_jarvis_triage` | new | Intent triage: run locally or hand to System 2 |
+| `jev_jarvis_auto_plan` | new | Extract a `PROJECT_PLAN.md` from an agent log |
+| `jev_media_judge` | new | Rate a text description of media |
 
 ## One-click MCP install
 
