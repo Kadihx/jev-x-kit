@@ -206,6 +206,7 @@ and no API key.
 | `TYPESAFE_JEV_API_KEY` | — | hosted Jev key (or `VERCEL_AI_GATEWAY_KEY`) |
 | `JEV_LLM_BASE_URL` | `http://localhost:11434/v1` | System-2 LLM (Ollama, vLLM, LM Studio) |
 | `JEV_LLM_MODEL` | `qwen2.5:7b-instruct` | System-2 model |
+| `JEV_LLM_REASONING_EFFORT` | `none` | Thinking of the System-2 model: `none` / `low` / `medium` / `high` / `default` (send nothing) |
 | `JEV_GATE_EXECUTE` | `0.85` | gatekeeper direct-execution threshold |
 | `JEV_GATE_ESCALATE` | `0.6` | "BELKİ" escalation threshold |
 | `JEV_MEMORY_PATH` | `<repo>/.jev-skill-memory.json` | persistent self-improving memory |

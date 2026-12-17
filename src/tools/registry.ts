@@ -959,6 +959,7 @@ export function buildTools(ctx: AppContext): ToolSpec[] {
           enabled: ctx.config.llm.enabled,
           baseUrl: ctx.config.llm.baseUrl,
           model: ctx.config.llm.model,
+          reasoningEffort: ctx.config.llm.reasoningEffort,
         },
         presets: listPresets(),
         memory: memorySummary(memory),

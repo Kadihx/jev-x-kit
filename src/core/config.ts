@@ -48,6 +48,8 @@ export interface JevConfig {
     apiKey: string | undefined;
     model: string;
     timeoutMs: number;
+    /** Sent as `reasoning_effort`; "default" sends nothing and leaves the server's choice. */
+    reasoningEffort: string;
     /** When false, modules run in deterministic offline mode instead of calling an LLM. */
     enabled: boolean;
   };
@@ -101,6 +103,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): JevConfig {
       apiKey: env.JEV_LLM_API_KEY,
       model: env.JEV_LLM_MODEL ?? "qwen2.5:7b-instruct",
       timeoutMs: num(env.JEV_LLM_TIMEOUT_MS, 60_000),
+      // Off by default: thinking models spend the whole max_tokens before answering.
+      reasoningEffort: env.JEV_LLM_REASONING_EFFORT || "none",
       enabled: !bool(env.JEV_LLM_DISABLED, false),
     },
     policy: {

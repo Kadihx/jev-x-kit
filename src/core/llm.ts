@@ -33,6 +33,8 @@ function extractJson(text: string): unknown {
 
 export class System2Client {
   private probe: boolean | null = null;
+  /** Set once a server has refused `reasoning_effort`. */
+  private effortRefused = false;
 
   constructor(private readonly config: JevConfig["llm"]) {}
 
@@ -64,8 +66,9 @@ export class System2Client {
     const url = `${this.config.baseUrl.replace(/\/$/, "")}/chat/completions`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
-    try {
-      const response = await fetch(url, {
+    const effort = this.config.reasoningEffort;
+    const send = (extra: Record<string, unknown>) =>
+      fetch(url, {
         method: "POST",
         signal: controller.signal,
         headers: {
@@ -77,8 +80,17 @@ export class System2Client {
           temperature: 0.2,
           max_tokens: maxTokens,
           messages,
+          ...extra,
         }),
       });
+    try {
+      const withEffort = effort !== "default" && !this.effortRefused;
+      let response = await send(withEffort ? { reasoning_effort: effort } : {});
+      // Strict servers reject values they do not know: retry the plain request.
+      if (response.status === 400 && withEffort) {
+        response = await send({});
+        this.effortRefused = response.ok;
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload = (await response.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
