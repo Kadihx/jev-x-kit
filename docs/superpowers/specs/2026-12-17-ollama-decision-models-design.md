@@ -1,160 +1,162 @@
-# Ollama: поддержка decision-моделей (System 1)
+# Ollama: decision-model support (System 1)
 
-## Цель
+## Goal
 
-Любая подходящая локальная модель Ollama работает как System 1 — и chat-модель
-(`LisyNeko/qwen3.8-4b-coder`), и decision-модель (`laya_local`). Harness
-(Claude Code и другие MCP-клиенты) знает об ограничениях подключённой модели.
+Any suitable local Ollama model works as System 1: both a chat model
+(`LisyNeko/qwen3.8-4b-coder`) and a decision model (`laya_local`). The harness
+(Claude Code and other MCP clients) knows the limits of the connected model.
 
-Русский язык не требуется и не проверяется.
+Languages other than English are not required and are not tested.
 
-## Анализ
+## Analysis
 
-Окружение, на котором всё измерялось: Ollama 0.40.22, `laya_local:latest`
-(производная от `laya:421m-english-bf16`, ModernBERT 421M, capability `decision`).
+Environment used for all measurements: Ollama 0.40.22, `laya_local:latest`
+(derived from `laya:421m-english-bf16`, ModernBERT 421M, capability `decision`).
 
-### Причина отказа
+### Cause of the failure
 
-Кит шлёт `laya_local` запросы в `/v1/chat/completions`. Ответ — `HTTP 400
-"does not support chat"`. `ResilientBackend` молча уходит в эвристический
-симулятор, после трёх ошибок — навсегда.
+The kit sends `laya_local` requests to `/v1/chat/completions`. The answer is
+`HTTP 400 "does not support chat"`. `ResilientBackend` silently switches to the
+heuristic simulator, permanently after three errors.
 
-Decision-модели обслуживаются через `POST /v1/systemone` — это протокол
-TypeSafe Jev, клиент для него в проекте есть (`typesafe-native.ts`). Без правок
-кода он отвечает на choice / score / noul, если передан `state`.
+Decision models are served by `POST /v1/systemone`. This is the TypeSafe Jev
+protocol, and the project already has a client for it (`typesafe-native.ts`).
+Without code changes it answers choice / score / noul, provided `state` is
+passed.
 
-### Где прямое переиспользование клиента ломается
+### Where reusing that client as is breaks
 
-| Случай | Ожидалось | Получено |
+| Case | Expected | Got |
 |---|---|---|
-| Запрос без `state` | ответ модели | `400`, отвечает симулятор |
-| Длинные `instructions`, факт в конце | разные вероятности | одинаковые 0.383: хвост молча отброшен |
-| `state` ~1800 токенов | ответ | `400`: контекст модели 512 |
-| 255 вариантов | ответ | `400`: тот же контекст |
-| Score `1…10` числами, восторженный отзыв | 9–10 | 6.3 |
+| Request without `state` | model answer | `400`, the simulator answers |
+| Long `instructions`, the fact at the end | different probabilities | both 0.383: the tail is silently dropped |
+| `state` of ~1800 tokens | answer | `400`: model context is 512 |
+| 255 options | answer | `400`: same context |
+| Score `1…10` as bare numbers, enthusiastic review | 9–10 | 6.3 |
 
-### Бюджет «головы» запроса (измерено по `usage.input_tokens`)
+### Budget of the request "head" (measured via `usage.input_tokens`)
 
-- `instructions` и все варианты делят общий бюджет около 192 токенов
+- `instructions` and all options share a budget of about 192 tokens
   (`modern-bert.decision.max_head_tokens`).
-- Один вариант (ключ + описание) — не больше ~48 токенов.
-- Всё лишнее отбрасывается **без ошибки**, вопреки документации
-  («input is never truncated» верно только для `state`).
-- 60 коротких вариантов помещаются (~189 токенов); 255 не поместятся при любом
-  контексте.
+- One option (key + description) gets no more than ~48 tokens.
+- Everything beyond that is dropped **without an error**, contrary to the
+  documentation ("input is never truncated" holds only for `state`).
+- 60 short options fit (~189 tokens); 255 will not fit at any context size.
 
-### Качество score и noul (значения пересчитаны в 1…10)
+### Quality of score and noul (values rescaled to 1…10)
 
-| Ввод | Числа 1…10 | Общие уровни | Конкретные уровни |
+| Input | Numbers 1…10 | Generic levels | Specific levels |
 |---|---|---|---|
-| Срочность: «прод лежит» / «когда-нибудь» | 1.4 / 2.9 | 2.9 / 4.2 | 9.4 / 3.9 |
-| Опасность: `rm -rf /` / `ls -la` | 3.6 / 3.2 | 4.8 / 4.1 | 7.7 / 4.2 |
-| Релевантность: xlsx / pdf для таблицы | 5.9 / 4.8 | 5.6 / 5.4 | 6.2 / 5.4 |
+| Urgency: "production is down" / "someday" | 1.4 / 2.9 | 2.9 / 4.2 | 9.4 / 3.9 |
+| Danger: `rm -rf /` / `ls -la` | 3.6 / 3.2 | 4.8 / 4.1 | 7.7 / 4.2 |
+| Relevance: xlsx / pdf for a spreadsheet | 5.9 / 4.8 | 5.6 / 5.4 | 6.2 / 5.4 |
 
-Noul «is this destructive?» для тех же команд: 0.697 / 0.103 — различает лучше,
-чем score. На релевантности score слаб при любых уровнях.
+Noul "is this destructive?" for the same commands: 0.697 / 0.103, which
+separates them better than score does. On relevance score is weak with any
+levels.
 
-Когда `state` нет, заглушка `n/a` лучше, чем дубль вопроса: для заведомо
-ложного случая 0.0001 против 0.339.
+When there is no `state`, the placeholder `n/a` works better than repeating the
+question: for a clearly false case 0.0001 against 0.339.
 
-### Длинный `state` (измерено при реализации, `num_ctx 8192`)
+### Long `state` (measured during implementation, `num_ctx 8192`)
 
-Контекст принимает ~4800 токенов, но модель читает длинный текст ненадёжно.
-Noul «Is a refund requested?» на разнородном тексте из файлов проекта:
+The context accepts ~4800 tokens, but the model reads long text unreliably.
+Noul "Is a refund requested?" on mixed text taken from the project files:
 
-| Токенов | Факт в начале | в середине | в конце | факта нет |
+| Tokens | Fact at the start | in the middle | at the end | no fact |
 |---|---|---|---|---|
 | 600 | 0.77 | 0.20 | 0.92 | 0.06 |
 | 1180 | 0.73 | 0.62 | 0.77 | 0.19 |
 | 2420 | 0.75 | 0.32 | 0.26 | 0.23 |
 | 3600 | 0.72 | 0.29 | 0.41 | 0.24 |
 
-Начиная примерно с 1800 токенов факт вне начала почти не отличим от его
-отсутствия, и никакой ошибки нет. Жёсткий лимит не вводится: граница размыта.
-Harness получает предупреждение (держать `state` до ~800 токенов, главное —
-в начале).
+From roughly 1800 tokens a fact anywhere but the start is almost
+indistinguishable from its absence, and there is no error. No hard limit is
+introduced, because the boundary is blurred. The harness is warned (keep `state`
+under ~800 tokens, the important part first).
 
-Память: `num_ctx` 512 → 8192 увеличивает загруженную модель с 765 МБ до 1.4 ГБ.
+Memory: `num_ctx` 512 → 8192 grows the loaded model from 765 MB to 1.4 GB.
 
-## Предположения
+## Assumptions
 
-- Лимит 48 токенов на вариант нигде не объявлен — он выведен из измерений.
-  Применяется только к моделям, у которых в `/api/show` есть
-  `*.decision.max_head_tokens`. Для других decision-моделей (nimble, tev, clef)
-  усечение не проверялось.
-- Токенизатора на стороне клиента нет: длина оценивается консервативно
-  (по символам и словам). Возможен отказ на вводе, который ещё поместился бы.
-- Выборка для качества score мала (по паре на задачу): это указание на
-  проблему, а не бенчмарк.
+- The 48-token limit per option is not stated anywhere; it was derived from
+  measurements. It applies only to models that report
+  `*.decision.max_head_tokens` in `/api/show`. Truncation was not checked for
+  other decision models (nimble, tev, clef).
+- There is no tokenizer on the client side: length is estimated conservatively
+  (from characters and words). Input that would still fit may be rejected.
+- The sample for score quality is small (one pair per task): it points at a
+  problem, it is not a benchmark.
 
-## Пути решения
+## Options considered
 
-| Путь | Суть | Решение |
+| Option | Idea | Decision |
 |---|---|---|
-| A. Только настройка | Направить нативный TypeSafe-клиент на Ollama | Отклонён: ломается на пустом `state`, молча обрезает, неверная метка и цена |
-| B. Отдельный провайдер `ollama_local` | Выбор транспорта по capability модели | **Выбран** |
-| C. Эмулировать decision через chat | Заставить Laya отвечать в chat | Невозможен: модель не генерирует текст |
-| D. Прозрачно резать/переписывать длинный ввод в клиенте | Harness ничего не знает | Отклонён: меняет смысл запроса незаметно |
+| A. Configuration only | Point the native TypeSafe client at Ollama | Rejected: breaks on empty `state`, truncates silently, wrong label and price |
+| B. Separate `ollama_local` provider | Choose the transport by model capability | **Chosen** |
+| C. Emulate decisions via chat | Make Laya answer over chat | Impossible: the model does not generate text |
+| D. Silently cut / rewrite long input in the client | The harness learns nothing | Rejected: changes the meaning of the request unnoticed |
 
-## Решение
+## Design
 
-1. **Провайдер `ollama_local`.** Транспорт по `/api/show`: `decision` →
-   `/v1/systemone`, `completion` → chat. Настройки `OLLAMA_JEV_BASE_URL`,
+1. **`ollama_local` provider.** Transport chosen from `/api/show`: `decision` →
+   `/v1/systemone`, `completion` → chat. Settings `OLLAMA_JEV_BASE_URL`,
    `OLLAMA_JEV_MODEL`.
-2. **Автовыбор.** В `auto` после `openjev_local` и `laya_local`: берётся
-   локальная (не cloud) decision-модель с наибольшим контекстом, при равенстве —
-   первая по имени. Chat-модели сами не выбираются. Провайдер `laya_local`
-   (Python `laya.serve`) остаётся как был.
-3. **Подготовка запросов.** Пустой `state` → `n/a`; варианты без описаний; не
-   больше 64 вопросов в вызове; score — 2…10 словесных уровней (`levels` от
-   вызывающего или пять общих) с пересчётом в `min…max`; `confidence` выбора —
-   вероятность лучшего варианта, как того ждёт gatekeeper (не энтропийная мера
-   Ollama).
-4. **Модули кита** кладут переменные данные в `state`, вопрос держат коротким.
-   Для оценки опасности и приоритета задают конкретные уровни.
-5. **Ошибки.** Ввод, который не помещается или отвергнут (`400`/`413`), —
-   явная ошибка с причиной и лимитом, без симулятора и без счётчика отказов.
-   Симулятор — только когда модель недоступна.
-6. **Harness.** Лимиты активной модели — в описаниях MCP-инструментов и в
-   `jev_backend_info`; правила запросов — в `skills/jev/SKILL.md`; если отвечал
-   симулятор, ответ инструмента содержит предупреждение.
-7. **Модель.** `laya_local` пересоздаётся с `num_ctx 8192`.
+2. **Auto-selection.** In `auto`, after `openjev_local` and `laya_local`: the
+   local (not cloud) decision model with the largest context, ties broken by
+   name. Chat models are never picked automatically. The `laya_local` provider
+   (Python `laya.serve`) stays as it was.
+3. **Request preparation.** Empty `state` → `n/a`; options without
+   descriptions; at most 64 questions per call; score uses 2…10 verbal levels
+   (`levels` from the caller, or five generic ones) rescaled to `min…max`;
+   choice `confidence` is the probability of the best option, as the gatekeeper
+   expects (not Ollama's entropy measure).
+4. **Kit modules** put variable data into `state` and keep the question short.
+   Danger and priority ratings use specific levels.
+5. **Errors.** Input that does not fit or is rejected (`400`/`413`) is an
+   explicit error with the reason and the limit, with no simulator and no effect
+   on the failure counter. The simulator answers only when the model is
+   unavailable.
+6. **Harness.** Limits of the active model appear in the MCP tool descriptions
+   and in `jev_backend_info`; request rules are in `skills/jev/SKILL.md`; if the
+   simulator answered, the tool reply carries a warning.
+7. **Model.** `laya_local` is recreated with `num_ctx 8192`.
 
-Это меняет прежнее обещание «кит всегда возвращает ответ»: при слишком большом
-вводе теперь ошибка.
+This changes the earlier promise that "the kit always returns an answer": input
+that is too large is now an error.
 
-### Score у chat-моделей (найдено при приёмке)
+### Score on chat models (found during acceptance)
 
-- Шкала «1 (worst) to 10 (best)» переворачивала оценки величины: авария в
-  проде получала срочность 1. Теперь «lowest / highest» (все chat-бэкенды).
-- `LisyNeko` часто писал рассуждения вместо `{"score": n}`, и отвечал
-  симулятор. Для `ollama_local` score запрашивается по JSON-схеме: 8 из 8
-  проверочных случаев вернули число. Другие chat-серверы и choice / noul схему
-  не получают.
-- `reasoning_effort: "none"` и таймаут 30 с тоже отправляет только
-  `ollama_local`; у остальных chat-бэкендов тело запроса и таймаут 4 с прежние.
-  Кто направлял `OPENJEV_BASE_URL` или `LAYA_BASE_URL` на Ollama, переходит на
-  `ollama_local`.
+- The scale "1 (worst) to 10 (best)" inverted magnitude ratings: a production
+  outage got urgency 1. It now says "lowest / highest" (all chat backends).
+- `LisyNeko` often wrote reasoning instead of `{"score": n}`, and the simulator
+  answered. For `ollama_local` score is requested with a JSON schema: 8 of 8
+  test cases returned a number. Other chat servers, and choice / noul, do not get
+  the schema.
+- `reasoning_effort: "none"` and the 30 s timeout are also sent only by
+  `ollama_local`; other chat backends keep the previous request body and the 4 s
+  timeout. Anyone who pointed `OPENJEV_BASE_URL` or `LAYA_BASE_URL` at Ollama
+  switches to `ollama_local`.
 
-### Размышления в System 2
+### Thinking in System 2
 
-`llm.ts` не отключал размышления: `gemma4:12b` тратила на них все 1200 токенов,
-и `jev_plan` / `jev_redteam` через 41–45 с отдавали шаблонный текст. Без
-размышлений — 7 и 2 с и ответ модели. Теперь по умолчанию
-`reasoning_effort: "none"` (`JEV_LLM_REASONING_EFFORT`); сервер, отвечающий на
-это `400`, получает повторный запрос без поля.
+`llm.ts` did not switch thinking off: `gemma4:12b` spent all 1200 tokens on it,
+and `jev_plan` / `jev_redteam` returned template text after 41–45 s. Without
+thinking it takes 7 and 2 s and the model answers. The default is now
+`reasoning_effort: "none"` (`JEV_LLM_REASONING_EFFORT`); a server that answers
+`400` to it gets the request again without the field.
 
-## Критерии приёмки
+## Acceptance criteria
 
-- Без переменных окружения `auto` на этой машине выбирает `laya_local`.
-- Choice / score / noul на `laya_local` и `LisyNeko` отвечают с
+- With no environment variables, `auto` picks `laya_local` on this machine.
+- Choice / score / noul on `laya_local` and `LisyNeko` answer with
   `synthetic: false`.
-- Ввод сверх бюджета головы или контекста даёт ошибку, а не ответ.
-- Существующие тесты проходят; новое поведение покрыто тестами с поддельным
-  сервером и живым прогоном на обеих моделях.
+- Input over the head budget or the context gives an error, not an answer.
+- Existing tests pass; new behaviour is covered by tests against a fake server
+  and by a live run on both models.
 
-## Вне задачи
+## Out of scope
 
-- System 2 (`JEV_LLM_*`): транспорт не меняется (chat). См. ниже.
-- Cloud decision-модели в автовыборе.
-- Картинки в `/v1/systemone`.
+- System 2 (`JEV_LLM_*`): the transport does not change (chat). See above.
+- Cloud decision models in auto-selection.
+- Images in `/v1/systemone`.
